@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML = "";
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -25,6 +26,10 @@ document.addEventListener("DOMContentLoaded", () => {
           <p>${details.description}</p>
           <p><strong>Schedule:</strong> ${details.schedule}</p>
           <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
+          <p><strong>Participants (${details.participants.length}):</strong> ${details.participants.length ? details.participants.join(", ") : "No participants yet"}</p>
+          <div class="participants-list">
+            ${details.participants.map((email) => `<span class="participant">${email} <button class="unregister-btn" data-activity="${name}" data-email="${email}">Unregister</button></span>`).join("")}
+          </div>
         `;
 
         activitiesList.appendChild(activityCard);
@@ -35,13 +40,45 @@ document.addEventListener("DOMContentLoaded", () => {
         option.textContent = name;
         activitySelect.appendChild(option);
       });
+
+      // Wire up unregister buttons (added with the participant list)
+      document.querySelectorAll(".unregister-btn").forEach((button) => {
+        button.addEventListener("click", () => {
+          unregisterFromActivity(button.dataset.activity, button.dataset.email);
+        });
+      });
     } catch (error) {
       activitiesList.innerHTML = "<p>Failed to load activities. Please try again later.</p>";
       console.error("Error fetching activities:", error);
     }
   }
 
-  // Handle form submission
+  // Unregister a student from an activity, then refresh the list
+  async function unregisterFromActivity(activityName, email) {
+    try {
+      const response = await fetch(`/activities/${encodeURIComponent(activityName)}/unregister?email=${encodeURIComponent(email)}`, {
+        method: "DELETE",
+      });
+      const result = await response.json();
+      if (response.ok) {
+        messageDiv.textContent = result.message;
+        messageDiv.className = "success";
+      } else {
+        messageDiv.textContent = result.detail || "Failed to unregister.";
+        messageDiv.className = "error";
+      }
+      messageDiv.classList.remove("hidden");
+      // Refresh the activity list so spots and participants update
+      await fetchActivities();
+    } catch (error) {
+      messageDiv.textContent = "Failed to unregister. Please try again.";
+      messageDiv.className = "error";
+      messageDiv.classList.remove("hidden");
+      console.error("Error unregistering:", error);
+    }
+  }
+
+  // Handle signup form submission
   signupForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
@@ -49,12 +86,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const activity = document.getElementById("activity").value;
 
     try {
-      const response = await fetch(
-        `/activities/${encodeURIComponent(activity)}/signup?email=${encodeURIComponent(email)}`,
-        {
-          method: "POST",
-        }
-      );
+      const response = await fetch(`/activities/${encodeURIComponent(activity)}/signup?email=${encodeURIComponent(email)}`, {
+        method: "POST",
+      });
 
       const result = await response.json();
 
@@ -69,10 +103,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       messageDiv.classList.remove("hidden");
 
-      // Hide message after 5 seconds
-      setTimeout(() => {
-        messageDiv.classList.add("hidden");
-      }, 5000);
+      // Refresh the activity list so the new signup and spots left show immediately (fixes the stale-list bug)
+      await fetchActivities();
     } catch (error) {
       messageDiv.textContent = "Failed to sign up. Please try again.";
       messageDiv.className = "error";
